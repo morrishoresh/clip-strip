@@ -58,14 +58,14 @@ struct StripView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: Self.spacing) {
                             ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
-                                ClipCard(item: item, selected: index == selection.index)
+                                ClipCard(item: item, selected: index == selection.index, onDelete: { delete(item) })
                                     .id(item.id)
                                     .onTapGesture { onPaste(item) }
                                     .contextMenu {
                                         Button("Paste") { onPaste(item) }
                                         Button("Copy") { store.copy(item) }
                                         Divider()
-                                        Button("Delete") { store.remove(item) }
+                                        Button("Delete") { delete(item) }
                                     }
                             }
                         }
@@ -126,6 +126,11 @@ struct StripView: View {
         scroller.setSpeed(Self.maxScrollSpeed * (right * right - left * left))
     }
 
+    private func delete(_ item: ClipItem) {
+        store.remove(item)
+        selection.index = min(selection.index, max(store.items.count - 1, 0))
+    }
+
     private var width: CGFloat {
         let cards = CGFloat(min(max(store.items.count, 3), Self.visibleCards))
         return cards * Self.cardWidth + (cards - 1) * Self.spacing + 24
@@ -146,6 +151,7 @@ struct StripView: View {
 private struct ClipCard: View {
     @ObservedObject var item: ClipItem
     let selected: Bool
+    let onDelete: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -158,6 +164,8 @@ private struct ClipCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            // Keeps the title clear of the delete button.
+            .padding(.trailing, 12)
             preview
                 .frame(width: StripView.cardWidth - 16, height: 96)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
@@ -177,6 +185,16 @@ private struct ClipCard: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0)
         )
+        .overlay(alignment: .topTrailing) {
+            Button(action: onDelete) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Delete")
+            .padding(5)
+        }
         .contentShape(Rectangle())
         .help(item.sourceName.map { "Copied from \($0)" } ?? "")
     }
