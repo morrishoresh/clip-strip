@@ -1,0 +1,67 @@
+import AppKit
+import SwiftUI
+
+/// Borderless floating panel used for the strip instead of NSPopover, which closes itself
+/// when other apps activate. This panel only closes when AppDelegate orders it out.
+final class StripPanel: NSPanel {
+    private weak var anchor: NSStatusBarButton?
+    private var resizeObserver: NSObjectProtocol?
+
+    init<Content: View>(rootView: Content, anchor: NSStatusBarButton) {
+        self.anchor = anchor
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .popUpMenu
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let content = rootView
+            .background(VisualEffectBackground())
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        contentView = NSHostingView(rootView: content)
+
+        // The strip widens as items are added; keep the top edge pinned below the menu bar.
+        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: self, queue: .main) { [weak self] _ in
+            self?.reposition()
+        }
+    }
+
+    deinit {
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    func show() {
+        setContentSize(contentView?.fittingSize ?? .zero)
+        reposition()
+        orderFrontRegardless()
+    }
+
+    /// Centers the panel under the status item, kept on screen.
+    func reposition() {
+        guard let button = anchor, let buttonWindow = button.window else { return }
+        let buttonFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let visible = (buttonWindow.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        var origin = NSPoint(x: buttonFrame.midX - frame.width / 2, y: buttonFrame.minY - frame.height - 6)
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - frame.width - 8)
+        if frame.origin != origin { setFrameOrigin(origin) }
+        invalidateShadow()
+    }
+}
+
+private struct VisualEffectBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        // Panel is rarely key; keep the material from going flat when inactive.
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
