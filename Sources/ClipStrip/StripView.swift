@@ -15,6 +15,32 @@ final class StripSelection: ObservableObject {
         self.index = index
         keyboardMoves += 1
     }
+
+    /// Cards marked with ⌘-click / ⇧-click, in the order they were marked; dragging a marked card
+    /// drags all of them in that order.
+    @Published var marked: [UUID] = []
+    /// Last ⌘-clicked card, where a ⇧-click range starts.
+    private var rangeStart: UUID?
+
+    func toggleMark(_ id: UUID) {
+        if let i = marked.firstIndex(of: id) { marked.remove(at: i) } else { marked.append(id) }
+        rangeStart = id
+    }
+
+    func markRange(to id: UUID, in ids: [UUID]) {
+        guard let end = ids.firstIndex(of: id) else { return }
+        let start = rangeStart.flatMap { ids.firstIndex(of: $0) } ?? end
+        // Walks from the range start toward the clicked card, so the marking order follows the click direction.
+        let range = start <= end ? Array(ids[start...end]) : Array(ids[end...start].reversed())
+        marked.append(contentsOf: range.filter { !marked.contains($0) })
+        rangeStart = rangeStart ?? id
+    }
+
+    func reset() {
+        index = 0
+        marked = []
+        rangeStart = nil
+    }
 }
 
 private final class FooterState: ObservableObject {
@@ -58,10 +84,15 @@ struct StripView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: Self.spacing) {
                             ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
-                                ClipCard(item: item, selected: index == selection.index, onDelete: { delete(item) })
+                                ClipCard(
+                                    item: item,
+                                    selected: index == selection.index,
+                                    markNumber: selection.marked.firstIndex(of: item.id).map { $0 + 1 },
+                                    onDelete: { delete(item) }
+                                )
                                     .id(item.id)
-                                    .onTapGesture { onPaste(item) }
-                                    .onDrag { item.itemProvider() }
+                                    .background(CardAnchor(itemID: item.id))
+                                    .onTapGesture { tapped(item) }
                                     .contextMenu {
                                         Button("Paste") { onPaste(item) }
                                         Button("Copy") { store.copy(item) }
@@ -98,7 +129,7 @@ struct StripView: View {
                     .onChange(of: footer.launchAtLogin, perform: setLaunchAtLogin)
                 Spacer()
                 if !store.items.isEmpty {
-                    Text("← → Return")
+                    Text(selection.marked.isEmpty ? "⌘-click selects · ← → Return" : "\(selection.marked.count) selected · drag to an app")
                         .foregroundStyle(.tertiary)
                     Button("Clear") { store.clear() }
                 }
@@ -127,7 +158,20 @@ struct StripView: View {
         scroller.setSpeed(Self.maxScrollSpeed * (right * right - left * left))
     }
 
+    /// ⌘-click toggles a card's mark, ⇧-click marks a range, a plain click pastes.
+    private func tapped(_ item: ClipItem) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) {
+            selection.toggleMark(item.id)
+        } else if flags.contains(.shift) {
+            selection.markRange(to: item.id, in: store.items.map(\.id))
+        } else {
+            onPaste(item)
+        }
+    }
+
     private func delete(_ item: ClipItem) {
+        selection.marked.removeAll { $0 == item.id }
         store.remove(item)
         selection.index = min(selection.index, max(store.items.count - 1, 0))
     }
@@ -152,6 +196,8 @@ struct StripView: View {
 private struct ClipCard: View {
     @ObservedObject var item: ClipItem
     let selected: Bool
+    /// Position in the marking order, if marked.
+    let markNumber: Int?
     let onDelete: () -> Void
 
     var body: some View {
@@ -171,16 +217,26 @@ private struct ClipCard: View {
                 .frame(width: StripView.cardWidth - 16, height: 96)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(item.detail)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Text(item.detail)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let markNumber {
+                    Text("\(markNumber)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+            }
         }
         .padding(8)
         .frame(width: StripView.cardWidth)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color.primary.opacity(selected ? 0.12 : 0.05))
+                .fill(markNumber != nil ? Color.accentColor.opacity(0.25) : Color.primary.opacity(selected ? 0.12 : 0.05))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10)

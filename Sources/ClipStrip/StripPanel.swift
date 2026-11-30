@@ -6,6 +6,10 @@ import SwiftUI
 final class StripPanel: NSPanel {
     private weak var anchor: NSStatusBarButton?
     private var resizeObserver: NSObjectProtocol?
+    private var mouseDown: NSEvent?
+    /// Called once the pointer moves a few points after a mouse-down on a card.
+    /// Returns true when it started a dragging session.
+    var onCardDrag: ((CardAnchorView, NSEvent) -> Bool)?
 
     init<Content: View>(rootView: Content, anchor: NSStatusBarButton) {
         self.anchor = anchor
@@ -34,6 +38,25 @@ final class StripPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    /// Starts card drags here rather than with SwiftUI's .onDrag, which carries a single item.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            mouseDown = event
+        case .leftMouseDragged:
+            if let down = mouseDown, hypot(event.locationInWindow.x - down.locationInWindow.x,
+                                           event.locationInWindow.y - down.locationInWindow.y) > 4 {
+                mouseDown = nil
+                if let card = contentView?.cardAnchor(at: down.locationInWindow), onCardDrag?(card, down) == true { return }
+            }
+        case .leftMouseUp:
+            mouseDown = nil
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 
     func show() {
         setContentSize(contentView?.fittingSize ?? .zero)

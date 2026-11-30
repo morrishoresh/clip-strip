@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Menu bar item that shows a strip of recent clipboard items and pastes the chosen one
 /// into the frontmost app. The strip panel is non-activating, so that app stays frontmost.
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
     private var statusItem: NSStatusItem!
     private var panel: StripPanel?
     private var keyMonitor: Any?
@@ -37,11 +37,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             closeStrip()
             return
         }
-        selection.index = 0
+        selection.reset()
         let panel = StripPanel(
             rootView: StripView(store: store, selection: selection, onPaste: { [weak self] in self?.paste($0) }),
             anchor: sender
         )
+        panel.onCardDrag = { [weak self] card, event in self?.drag(from: card, event: event) ?? false }
         panel.show()
         panel.makeKey()
         self.panel = panel
@@ -69,6 +70,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default: return false
         }
         return true
+    }
+
+    // MARK: - Drag
+
+    /// Drags all marked items, in marking order, if the dragged card is marked; otherwise only the dragged card's item.
+    private func drag(from card: CardAnchorView, event: NSEvent) -> Bool {
+        guard let dragged = store.items.first(where: { $0.id == card.itemID }) else { return false }
+        let marked = selection.marked
+        let items = marked.contains(dragged.id)
+            ? marked.compactMap { id in store.items.first { $0.id == id } }
+            : [dragged]
+        let visibleCards = card.window?.contentView?.cardAnchors() ?? [:]
+        let fallbackImage = card.snapshot()
+
+        var draggingItems: [NSDraggingItem] = []
+        for item in items {
+            let image = visibleCards[item.id]?.snapshot() ?? fallbackImage
+            for (i, pasteboardItem) in item.pasteboardItems().enumerated() {
+                let draggingItem = NSDraggingItem(pasteboardWriter: pasteboardItem)
+                draggingItem.setDraggingFrame(card.bounds, contents: i == 0 ? image : nil)
+                draggingItems.append(draggingItem)
+            }
+        }
+        guard !draggingItems.isEmpty else { return false }
+        let session = card.beginDraggingSession(with: draggingItems, event: event, source: self)
+        session.draggingFormation = draggingItems.count > 1 ? .pile : .none
+        session.animatesToStartingPositionsOnCancelOrFail = true
+        return true
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
     }
 
     // MARK: - Paste
