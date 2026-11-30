@@ -7,7 +7,9 @@ final class ClipItem: ObservableObject, Identifiable {
 
     let id = UUID()
     let kind: Kind
-    let representations: [[NSPasteboard.PasteboardType: Data]]
+    /// Per pasteboard item, its representations in the original order: receivers take the first
+    /// type they support, so the order decides e.g. whether a copied folder pastes as the folder or as its name.
+    let representations: [[(type: NSPasteboard.PasteboardType, data: Data)]]
     let text: String?
     let fileURLs: [URL]
     let sourceName: String?
@@ -32,21 +34,23 @@ final class ClipItem: ObservableObject, Identifiable {
 
         var hasher = Hasher()
         var total = 0
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        fileURLs = urls
         representations = items.map { item in
-            var reps: [NSPasteboard.PasteboardType: Data] = [:]
-            for type in item.types {
-                guard let data = item.data(forType: type) else { continue }
-                reps[type] = data
+            var types = item.types
+            // Files and folders paste as themselves, never as the name text that comes with them.
+            if !urls.isEmpty, let i = types.firstIndex(of: .fileURL) { types.insert(types.remove(at: i), at: 0) }
+            return types.compactMap { type in
+                guard let data = item.data(forType: type) else { return nil }
                 total += data.count
                 hasher.combine(type.rawValue)
                 hasher.combine(data)
+                return (type, data)
             }
-            return reps
         }
         guard total > 0, total <= Self.maxBytes else { return nil }
         fingerprint = hasher.finalize()
 
-        fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         text = pasteboard.string(forType: .string)
         sourceName = source?.localizedName
         sourceIcon = source?.icon
@@ -70,7 +74,7 @@ final class ClipItem: ObservableObject, Identifiable {
         switch kind {
         case .text: return "Text"
         case .image: return "Image"
-        case .files: return fileURLs.count == 1 ? fileURLs[0].lastPathComponent : "\(fileURLs.count) files"
+        case .files: return fileURLs.count == 1 ? fileURLs[0].lastPathComponent : "\(fileURLs.count) items"
         case .other: return "Item"
         }
     }
@@ -82,7 +86,11 @@ final class ClipItem: ObservableObject, Identifiable {
         case .image:
             if let size = imagePixelSize, size.width > 0 { return "\(Int(size.width))×\(Int(size.height)) · \(age)" }
             return age
-        default: return age
+        case .files:
+            let folders = fileURLs.filter(\.hasDirectoryPath).count
+            if folders == 0 { return age }
+            return (folders == fileURLs.count ? (folders == 1 ? "Folder" : "\(folders) folders") : "\(folders) folders, \(fileURLs.count - folders) files") + " · \(age)"
+        case .other: return age
         }
     }
 
@@ -100,7 +108,7 @@ final class ClipItem: ObservableObject, Identifiable {
     func pasteboardItems() -> [NSPasteboardItem] {
         representations.map { reps in
             let item = NSPasteboardItem()
-            for (type, data) in reps { item.setData(data, forType: type) }
+            for (type, data) in reps { item.setData(data, forType: type) }  // In order: first set is preferred.
             return item
         }
     }

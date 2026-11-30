@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
             anchor: sender
         )
         panel.onCardDrag = { [weak self] card, event in self?.drag(from: card, event: event) ?? false }
+        panel.onDrop = { [weak self] pasteboard in self?.store.add(from: pasteboard) ?? false }
+        panel.onDropTargeted = { [weak self] targeted in self?.selection.dropTargeted = targeted }
         panel.show()
         panel.makeKey()
         self.panel = panel

@@ -36,7 +36,11 @@ final class StripSelection: ObservableObject {
         rangeStart = rangeStart ?? id
     }
 
+    /// A drag from another app is over the strip.
+    @Published var dropTargeted = false
+
     func reset() {
+        dropTargeted = false
         index = 0
         marked = []
         rangeStart = nil
@@ -72,7 +76,7 @@ struct StripView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 32))
                         .foregroundStyle(.secondary)
-                    Text("Copy something and it will appear here")
+                    Text("Copy or drop something and it will appear here")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -140,6 +144,10 @@ struct StripView: View {
             .padding(.vertical, 8)
         }
         .frame(width: width)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.accentColor, lineWidth: selection.dropTargeted ? 3 : 0)
+        )
     }
 
     /// Selects the card under the pointer and sets the edge-scrolling speed.

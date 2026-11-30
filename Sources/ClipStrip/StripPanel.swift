@@ -10,6 +10,17 @@ final class StripPanel: NSPanel {
     /// Called once the pointer moves a few points after a mouse-down on a card.
     /// Returns true when it started a dragging session.
     var onCardDrag: ((CardAnchorView, NSEvent) -> Bool)?
+    /// Called with the pasteboard of a drag dropped on the strip from another app. Returns true if it was recorded.
+    var onDrop: ((NSPasteboard) -> Bool)? {
+        get { dropView.onDrop }
+        set { dropView.onDrop = newValue }
+    }
+    /// Called when a drag from another app enters or leaves the strip.
+    var onDropTargeted: ((Bool) -> Void)? {
+        get { dropView.onTargeted }
+        set { dropView.onTargeted = newValue }
+    }
+    private var dropView: DropHostingView<AnyView> { contentView as! DropHostingView<AnyView> }
 
     init<Content: View>(rootView: Content, anchor: NSStatusBarButton) {
         self.anchor = anchor
@@ -25,7 +36,7 @@ final class StripPanel: NSPanel {
         let content = rootView
             .background(VisualEffectBackground())
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        contentView = NSHostingView(rootView: content)
+        contentView = DropHostingView(rootView: AnyView(content))
 
         // The strip widens as items are added; keep the top edge pinned below the menu bar.
         resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: self, queue: .main) { [weak self] _ in
@@ -73,6 +84,46 @@ final class StripPanel: NSPanel {
         origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - frame.width - 8)
         if frame.origin != origin { setFrameOrigin(origin) }
         invalidateShadow()
+    }
+}
+
+/// Hosting view that accepts drags from other apps, so their content can be added to the strip.
+private final class DropHostingView<Content: View>: NSHostingView<Content> {
+    var onDrop: ((NSPasteboard) -> Bool)?
+    var onTargeted: ((Bool) -> Void)?
+
+    private static var acceptedTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL, .URL, .string, .rtf, .rtfd, .html, .tiff, .png, .pdf,
+         NSPasteboard.PasteboardType("public.jpeg"), NSPasteboard.PasteboardType("public.heic")]
+    }
+
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        registerForDraggedTypes(Self.acceptedTypes)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        // Cards dragged out of the strip itself have a source in this app; dropping them back is a no-op.
+        guard sender.draggingSource == nil else { return [] }
+        onTargeted?(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        sender.draggingSource == nil ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { onTargeted?(false) }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) { onTargeted?(false) }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onTargeted?(false)
+        guard sender.draggingSource == nil else { return false }
+        return onDrop?(sender.draggingPasteboard) ?? false
     }
 }
 

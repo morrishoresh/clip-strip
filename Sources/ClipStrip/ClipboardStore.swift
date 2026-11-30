@@ -21,16 +21,24 @@ final class ClipboardStore: ObservableObject {
     private func poll(force: Bool = false) {
         guard force || pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
-        let source = NSWorkspace.shared.frontmostApplication
-        guard let item = ClipItem(pasteboard: pasteboard, source: source) else { return }
+        add(from: pasteboard)
+    }
 
-        // Copying something already in the history moves it to the front.
+    /// Records the contents of `pasteboard` (the general one, or a drag's), crediting the frontmost app.
+    /// Returns false when there is nothing recordable.
+    @discardableResult
+    func add(from pasteboard: NSPasteboard) -> Bool {
+        let source = NSWorkspace.shared.frontmostApplication
+        guard let item = ClipItem(pasteboard: pasteboard, source: source) else { return false }
+
+        // Recording something already in the history moves it to the front.
         if let existing = items.first(where: { $0.fingerprint == item.fingerprint }) {
             moveToFront(existing)
         } else {
             items.insert(item, at: 0)
             if items.count > capacity { items.removeLast(items.count - capacity) }
         }
+        return true
     }
 
     /// Puts `item` on the pasteboard and moves it to the front.
