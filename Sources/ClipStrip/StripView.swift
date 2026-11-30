@@ -61,6 +61,7 @@ struct StripView: View {
                                 ClipCard(item: item, selected: index == selection.index, onDelete: { delete(item) })
                                     .id(item.id)
                                     .onTapGesture { onPaste(item) }
+                                    .onDrag { item.itemProvider() }
                                     .contextMenu {
                                         Button("Paste") { onPaste(item) }
                                         Button("Copy") { store.copy(item) }

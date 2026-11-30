@@ -100,6 +100,20 @@ final class ClipItem: ObservableObject, Identifiable {
         })
     }
 
+    /// Drag payload: every representation of the first pasteboard item, or the file itself for files.
+    /// A drag from SwiftUI carries one item, so a multi-file entry drags only its first file.
+    func itemProvider() -> NSItemProvider {
+        if let url = fileURLs.first, let provider = NSItemProvider(contentsOf: url) { return provider }
+        let provider = NSItemProvider()
+        for (type, data) in representations.first ?? [:] {
+            provider.registerDataRepresentation(forTypeIdentifier: type.rawValue, visibility: .all) { completion in
+                completion(data, nil)
+                return nil
+            }
+        }
+        return provider
+    }
+
     private func loadFileThumbnail(_ url: URL) {
         let request = QLThumbnailGenerator.Request(
             fileAt: url,

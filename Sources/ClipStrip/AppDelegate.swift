@@ -8,8 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panel: StripPanel?
     private var keyMonitor: Any?
-    private var clickMonitor: Any?
-    private var workspaceObservers: [NSObjectProtocol] = []
     private let store = ClipboardStore()
     private let selection = StripSelection()
 
@@ -32,8 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Strip
 
-    /// The strip closes like a menu: on a click outside it, an app or Space switch, Escape,
-    /// pasting an item, or clicking the status item again.
+    /// The strip closes on Escape, pasting an item, or clicking the status item again,
+    /// but not when another app is activated, so items can be dragged out to that app.
     @objc private func toggleStrip(_ sender: NSStatusBarButton) {
         if panel != nil {
             closeStrip()
@@ -50,32 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handleKey(event) == true ? nil : event
         }
-        // Global monitors see only events sent to other apps, i.e. clicks outside the strip.
-        // The status item's click can arrive here too; skip it so toggleStrip closes the strip instead of
-        // this closing it on mouse-down and the button's action reopening it on mouse-up.
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            guard let self, !self.isOverStatusItem(NSEvent.mouseLocation) else { return }
-            self.closeStrip()
-        }
-        let center = NSWorkspace.shared.notificationCenter
-        workspaceObservers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification].map {
-            center.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in self?.closeStrip() }
-        }
-    }
-
-    private func isOverStatusItem(_ point: NSPoint) -> Bool {
-        guard let button = statusItem.button, let window = button.window else { return false }
-        return window.convertToScreen(button.convert(button.bounds, to: nil)).contains(point)
     }
 
     private func closeStrip() {
         panel?.orderOut(nil)
         panel = nil
-        for monitor in [keyMonitor, clickMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(monitor) }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        clickMonitor = nil
-        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
-        workspaceObservers = []
     }
 
     /// Left/Right move the selection, Return pastes, Escape closes.
