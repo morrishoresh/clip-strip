@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Borderless floating panel used for the tray instead of NSPopover, which closes itself
 /// when other apps activate. This panel only closes when AppDelegate orders it out.
-final class StripPanel: NSPanel {
+final class TrayPanel: NSPanel {
     private weak var anchor: NSStatusBarButton?
     private var resizeObserver: NSObjectProtocol?
     private var mouseDown: NSEvent?

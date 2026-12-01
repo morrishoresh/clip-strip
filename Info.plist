@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>ClipStrip</string>
+    <string>ClipTray</string>
     <key>CFBundleDisplayName</key>
-    <string>ClipStrip</string>
+    <string>ClipTray</string>
     <key>CFBundleIdentifier</key>
-    <string>com.morrishoresh.ClipStrip</string>
+    <string>com.morrishoresh.ClipTray</string>
     <key>CFBundleExecutable</key>
-    <string>ClipStrip</string>
+    <string>ClipTray</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>

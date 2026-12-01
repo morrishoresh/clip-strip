@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Invisible AppKit view behind each card, so StripPanel can find the card under a mouse-down
+/// Invisible AppKit view behind each card, so TrayPanel can find the card under a mouse-down
 /// and start a drag from it.
 struct CardAnchor: NSViewRepresentable {
     let itemID: UUID

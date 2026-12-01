@@ -6,7 +6,7 @@ import SwiftUI
 // not the Command Line Tools that build.sh uses.
 
 /// Selected card: follows the pointer, or the arrow keys via AppDelegate's key monitor.
-final class StripSelection: ObservableObject {
+final class TraySelection: ObservableObject {
     @Published var index = 0
     /// Bumped on keyboard moves only, so those scroll the tray to the selection but pointer moves don't.
     @Published private(set) var keyboardMoves = 0
@@ -53,13 +53,13 @@ private final class FooterState: ObservableObject {
 
 
 /// Grid of recent clipboard items, newest first, scrolling vertically.
-struct StripView: View {
+struct TrayView: View {
     @ObservedObject var store: ClipboardStore
-    @ObservedObject var selection: StripSelection
+    @ObservedObject var selection: TraySelection
     let onPaste: (ClipItem) -> Void
 
     @StateObject private var footer = FooterState()
-    @StateObject private var scroller = StripScroller()
+    @StateObject private var scroller = TrayScroller()
 
     static let cardWidth: CGFloat = 150
     static let cardHeight: CGFloat = 156
@@ -234,7 +234,7 @@ private struct ClipCard: View {
             // Keeps the title clear of the delete button.
             .padding(.trailing, 12)
             preview
-                .frame(width: StripView.cardWidth - 16, height: 96)
+                .frame(width: TrayView.cardWidth - 16, height: 96)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             HStack(spacing: 4) {
@@ -253,7 +253,7 @@ private struct ClipCard: View {
             }
         }
         .padding(8)
-        .frame(width: StripView.cardWidth, height: StripView.cardHeight, alignment: .top)
+        .frame(width: TrayView.cardWidth, height: TrayView.cardHeight, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: 10)
                 .fill(markNumber != nil ? Color.accentColor.opacity(0.25) : Color.primary.opacity(selected ? 0.12 : 0.05))
@@ -297,7 +297,7 @@ private struct ClipCard: View {
 
 /// Scrolls the grid's underlying NSScrollView continuously while the pointer rests near the top or bottom.
 /// Ported from folio's Filmstrip.
-private final class StripScroller: ObservableObject {
+private final class TrayScroller: ObservableObject {
     weak var scrollView: NSScrollView?
     var onScroll: (() -> Void)?
     /// Pointer y in the grid's visible area, from its top, while over it.

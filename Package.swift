@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "ClipStrip",
+    name: "ClipTray",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "ClipStrip", path: "Sources/ClipStrip")
+        .executableTarget(name: "ClipTray", path: "Sources/ClipTray")
     ]
 )

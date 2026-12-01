@@ -6,16 +6,16 @@ import SwiftUI
 /// into the frontmost app. The tray panel is non-activating, so that app stays frontmost.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
     private var statusItem: NSStatusItem!
-    private var panel: StripPanel?
+    private var panel: TrayPanel?
     private var keyMonitor: Any?
     private let store = ClipboardStore()
-    private let selection = StripSelection()
+    private let selection = TraySelection()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "ClipStrip")
-            button.action = #selector(toggleStrip(_:))
+            button.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "ClipTray")
+            button.action = #selector(toggleTray(_:))
             button.target = self
         }
         enableLaunchAtLoginOnFirstRun()
@@ -28,18 +28,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
         try? SMAppService.mainApp.register()
     }
 
-    // MARK: - Strip
+    // MARK: - Tray
 
     /// The tray closes on Escape, pasting an item, or clicking the status item again,
     /// but not when another app is activated, so items can be dragged out to that app.
-    @objc private func toggleStrip(_ sender: NSStatusBarButton) {
+    @objc private func toggleTray(_ sender: NSStatusBarButton) {
         if panel != nil {
-            closeStrip()
+            closeTray()
             return
         }
         selection.reset()
-        let panel = StripPanel(
-            rootView: StripView(store: store, selection: selection, onPaste: { [weak self] in self?.paste($0) }),
+        let panel = TrayPanel(
+            rootView: TrayView(store: store, selection: selection, onPaste: { [weak self] in self?.paste($0) }),
             anchor: sender
         )
         panel.onCardDrag = { [weak self] card, event in self?.drag(from: card, event: event) ?? false }
@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
         }
     }
 
-    private func closeStrip() {
+    private func closeTray() {
         panel?.orderOut(nil)
         panel = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
     /// Arrow keys move the selection, Return pastes, Escape closes.
     private func handleKey(_ event: NSEvent) -> Bool {
         let last = max(store.items.count - 1, 0)
-        let columns = StripView.columns
+        let columns = TrayView.columns
         switch event.keyCode {
         case 123: selection.moveByKeyboard(to: max(selection.index - 1, 0))
         case 124: selection.moveByKeyboard(to: min(selection.index + 1, last))
@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
         case 125: if selection.index + columns <= last { selection.moveByKeyboard(to: selection.index + columns) }
         case 36, 76:
             if store.items.indices.contains(selection.index) { paste(store.items[selection.index]) }
-        case 53: closeStrip()
+        case 53: closeTray()
         default: return false
         }
         return true
@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
 
     private func paste(_ item: ClipItem) {
         store.copy(item)
-        closeStrip()
+        closeTray()
 
         // Posting ⌘V needs Accessibility. Without it the item is still on the clipboard.
         guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return }
