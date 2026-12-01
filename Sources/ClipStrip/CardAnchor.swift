@@ -35,9 +35,10 @@ final class CardAnchorView: NSView {
 }
 
 extension NSView {
-    /// Card under a point in window coordinates, among cards the lazy stack has created.
+    /// Visible card under a point in window coordinates. Cards the lazy grid created but scrolled
+    /// out of view are skipped: those below the grid lie under the footer.
     func cardAnchor(at windowPoint: NSPoint) -> CardAnchorView? {
-        cardAnchorViews().first { $0.bounds.contains($0.convert(windowPoint, from: nil)) }
+        cardAnchorViews().first { $0.visibleRect.contains($0.convert(windowPoint, from: nil)) }
     }
 
     /// Created cards by item ID.

@@ -2,8 +2,8 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Menu bar item that shows a strip of recent clipboard items and pastes the chosen one
-/// into the frontmost app. The strip panel is non-activating, so that app stays frontmost.
+/// Menu bar item that shows a tray of recent clipboard items and pastes the chosen one
+/// into the frontmost app. The tray panel is non-activating, so that app stays frontmost.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
     private var statusItem: NSStatusItem!
     private var panel: StripPanel?
@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
 
     // MARK: - Strip
 
-    /// The strip closes on Escape, pasting an item, or clicking the status item again,
+    /// The tray closes on Escape, pasting an item, or clicking the status item again,
     /// but not when another app is activated, so items can be dragged out to that app.
     @objc private func toggleStrip(_ sender: NSStatusBarButton) {
         if panel != nil {
@@ -60,12 +60,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
         keyMonitor = nil
     }
 
-    /// Left/Right move the selection, Return pastes, Escape closes.
+    /// Arrow keys move the selection, Return pastes, Escape closes.
     private func handleKey(_ event: NSEvent) -> Bool {
-        let count = store.items.count
+        let last = max(store.items.count - 1, 0)
+        let columns = StripView.columns
         switch event.keyCode {
         case 123: selection.moveByKeyboard(to: max(selection.index - 1, 0))
-        case 124: selection.moveByKeyboard(to: min(selection.index + 1, max(count - 1, 0)))
+        case 124: selection.moveByKeyboard(to: min(selection.index + 1, last))
+        case 126: if selection.index >= columns { selection.moveByKeyboard(to: selection.index - columns) }
+        case 125: if selection.index + columns <= last { selection.moveByKeyboard(to: selection.index + columns) }
         case 36, 76:
             if store.items.indices.contains(selection.index) { paste(store.items[selection.index]) }
         case 53: closeStrip()

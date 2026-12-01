@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Borderless floating panel used for the strip instead of NSPopover, which closes itself
+/// Borderless floating panel used for the tray instead of NSPopover, which closes itself
 /// when other apps activate. This panel only closes when AppDelegate orders it out.
 final class StripPanel: NSPanel {
     private weak var anchor: NSStatusBarButton?
@@ -10,12 +10,12 @@ final class StripPanel: NSPanel {
     /// Called once the pointer moves a few points after a mouse-down on a card.
     /// Returns true when it started a dragging session.
     var onCardDrag: ((CardAnchorView, NSEvent) -> Bool)?
-    /// Called with the pasteboard of a drag dropped on the strip from another app. Returns true if it was recorded.
+    /// Called with the pasteboard of a drag dropped on the tray from another app. Returns true if it was recorded.
     var onDrop: ((NSPasteboard) -> Bool)? {
         get { dropView.onDrop }
         set { dropView.onDrop = newValue }
     }
-    /// Called when a drag from another app enters or leaves the strip.
+    /// Called when a drag from another app enters or leaves the tray.
     var onDropTargeted: ((Bool) -> Void)? {
         get { dropView.onTargeted }
         set { dropView.onTargeted = newValue }
@@ -34,11 +34,11 @@ final class StripPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let content = rootView
-            .background(VisualEffectBackground())
+            .background(GlassBackground(cornerRadius: 12))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         contentView = DropHostingView(rootView: AnyView(content))
 
-        // The strip widens as items are added; keep the top edge pinned below the menu bar.
+        // The tray grows as items are added; keep the top edge pinned below the menu bar.
         resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: self, queue: .main) { [weak self] _ in
             self?.reposition()
         }
@@ -87,7 +87,7 @@ final class StripPanel: NSPanel {
     }
 }
 
-/// Hosting view that accepts drags from other apps, so their content can be added to the strip.
+/// Hosting view that accepts drags from other apps, so their content can be added to the tray.
 private final class DropHostingView<Content: View>: NSHostingView<Content> {
     var onDrop: ((NSPasteboard) -> Bool)?
     var onTargeted: ((Bool) -> Void)?
@@ -106,7 +106,7 @@ private final class DropHostingView<Content: View>: NSHostingView<Content> {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        // Cards dragged out of the strip itself have a source in this app; dropping them back is a no-op.
+        // Cards dragged out of the tray itself have a source in this app; dropping them back is a no-op.
         guard sender.draggingSource == nil else { return [] }
         onTargeted?(true)
         return .copy
@@ -127,8 +127,17 @@ private final class DropHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
-private struct VisualEffectBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
+/// The system glass material (macOS 26+), falling back to the popover material on older systems.
+private struct GlassBackground: NSViewRepresentable {
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        if #available(macOS 26.0, *) {
+            let view = NSGlassEffectView()
+            view.style = .regular
+            view.cornerRadius = cornerRadius
+            return view
+        }
         let view = NSVisualEffectView()
         view.material = .popover
         view.blendingMode = .behindWindow
@@ -137,5 +146,5 @@ private struct VisualEffectBackground: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
