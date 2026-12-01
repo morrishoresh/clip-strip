@@ -64,8 +64,8 @@ struct StripView: View {
     static let cardWidth: CGFloat = 150
     static let cardHeight: CGFloat = 156
     static let columns = 4
-    static let spacing: CGFloat = 10
-    static let padding: CGFloat = 12
+    private static let spacing: CGFloat = 10
+    private static let padding: CGFloat = 12
     private static let visibleRows = 3
     /// Pointer within this distance of the top or bottom of the grid scrolls it, faster nearer the edge.
     private static let edgeZone: CGFloat = 50
@@ -119,11 +119,7 @@ struct StripView: View {
                         if case .active(let point) = phase { scroller.pointerY = point.y } else { scroller.pointerY = nil }
                         pointerMoved(height: geo.size.height)
                     }
-                    .onAppear {
-                        scroller.onScroll = { pointerMoved(height: geo.size.height, scrolling: true) }
-                        scroller.itemCount = store.items.count
-                    }
-                    .onChange(of: store.items.count) { scroller.itemCount = $0 }
+                    .onAppear { scroller.onScroll = { pointerMoved(height: geo.size.height, scrolling: true) } }
                     .onDisappear { scroller.setSpeed(0) }
                     .onChange(of: selection.keyboardMoves) { _ in
                         guard store.items.indices.contains(selection.index) else { return }
@@ -132,7 +128,6 @@ struct StripView: View {
                 }
                 }
                 .frame(height: gridHeight)
-                .overlay(alignment: .bottom) { moreBelowIndicator }
             }
 
             Divider()
@@ -158,31 +153,6 @@ struct StripView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.accentColor, lineWidth: selection.dropTargeted ? 3 : 0)
         )
-    }
-
-    /// Fade and "N more" button along the bottom edge while items are hidden below; the button scrolls down a page.
-    @ViewBuilder private var moreBelowIndicator: some View {
-        if scroller.hiddenBelow > 0 {
-            ZStack(alignment: .bottom) {
-                LinearGradient(colors: [.clear, Color(nsColor: .windowBackgroundColor).opacity(0.5)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 36)
-                    .allowsHitTesting(false)
-                Button(action: scroller.scrollPageDown) {
-                    HStack(spacing: 3) {
-                        Text("\(scroller.hiddenBelow) more")
-                        Image(systemName: "chevron.down")
-                    }
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(.regularMaterial))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 4)
-            }
-        }
     }
 
     /// Selects the card under the pointer and sets the edge-scrolling speed.
@@ -328,81 +298,13 @@ private struct ClipCard: View {
 /// Scrolls the grid's underlying NSScrollView continuously while the pointer rests near the top or bottom.
 /// Ported from folio's Filmstrip.
 private final class StripScroller: ObservableObject {
-    weak var scrollView: NSScrollView? {
-        didSet {
-            guard scrollView !== oldValue else { return }
-            observeScrolling()
-        }
-    }
-    /// Items in rows that are not fully visible below the visible area.
-    @Published private(set) var hiddenBelow = 0
-    /// Item count, for `hiddenBelow`; set by the view.
-    var itemCount = 0 {
-        didSet { updateHiddenBelow() }
-    }
-    private var observers: [NSObjectProtocol] = []
+    weak var scrollView: NSScrollView?
     var onScroll: (() -> Void)?
     /// Pointer y in the grid's visible area, from its top, while over it.
     var pointerY: CGFloat?
     private var speed: CGFloat = 0
     private var timer: Timer?
     private var last = Date()
-
-    deinit {
-        observers.forEach(NotificationCenter.default.removeObserver)
-    }
-
-    /// Recomputes `hiddenBelow` when the grid scrolls or its content resizes.
-    private func observeScrolling() {
-        observers.forEach(NotificationCenter.default.removeObserver)
-        observers = []
-        guard let scrollView else { return }
-        let clip = scrollView.contentView
-        clip.postsBoundsChangedNotifications = true
-        observers.append(NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
-            self?.updateHiddenBelow()
-        })
-        if let document = scrollView.documentView {
-            document.postsFrameChangedNotifications = true
-            observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: document, queue: .main) { [weak self] _ in
-                self?.updateHiddenBelow()
-            })
-        }
-        updateHiddenBelow()
-    }
-
-    /// Distance from the top of the content to the top of the visible area.
-    private func offsetFromTop(_ scrollView: NSScrollView) -> CGFloat {
-        let clip = scrollView.contentView
-        guard let document = scrollView.documentView else { return 0 }
-        return document.isFlipped ? clip.bounds.minY : document.frame.height - clip.bounds.maxY
-    }
-
-    private func updateHiddenBelow() {
-        var hidden = 0
-        if let scrollView {
-            let stride = StripView.cardHeight + StripView.spacing
-            let visibleBottom = offsetFromTop(scrollView) + scrollView.contentView.bounds.height - StripView.padding
-            let fullRows = max(0, Int(((visibleBottom + StripView.spacing) / stride).rounded(.down)))
-            hidden = max(0, itemCount - fullRows * StripView.columns)
-        }
-        if hiddenBelow != hidden { hiddenBelow = hidden }
-    }
-
-    /// Scrolls down by the visible height less one row, so the last visible row stays in view.
-    func scrollPageDown() {
-        guard let scrollView, let document = scrollView.documentView else { return }
-        let clip = scrollView.contentView
-        let step = max(StripView.cardHeight, clip.bounds.height - StripView.cardHeight - StripView.spacing)
-        let maxY = max(0, document.frame.height - clip.bounds.height)
-        var origin = clip.bounds.origin
-        origin.y = min(max(0, origin.y + step * (document.isFlipped ? 1 : -1)), maxY)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            clip.animator().setBoundsOrigin(origin)
-        }
-        scrollView.reflectScrolledClipView(clip)
-    }
 
     /// Item ID of the card under the mouse pointer.
     func cardUnderPointer() -> UUID? {
