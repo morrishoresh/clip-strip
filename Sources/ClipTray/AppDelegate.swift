@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
     private var keyMonitor: Any?
     private let store = ClipboardStore()
     private let selection = TraySelection()
+    private let areaCapture = AreaCapture()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -19,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
             button.target = self
         }
         enableLaunchAtLoginOnFirstRun()
+        // The area-capture shortcut needs Accessibility to see keys in other apps; ask up front.
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        areaCapture.start()
     }
 
     private func enableLaunchAtLoginOnFirstRun() {
