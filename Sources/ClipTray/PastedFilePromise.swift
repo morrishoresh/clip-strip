@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 final class PastedFilePromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
     private let representations: [(type: NSPasteboard.PasteboardType, data: Data)]
     private let fileData: Data
+    /// Written as the file's com.apple.ResourceFork attribute; text clippings have one.
+    private let resourceFork: Data?
     private let fileExtension: String
 
     /// Writes run one at a time, so the check for a free file name and the write can't interleave.
@@ -32,22 +34,15 @@ final class PastedFilePromise: NSFilePromiseProvider, NSFilePromiseProviderDeleg
             guard let imageType, let utType = UTType(imageType.rawValue), let ext = utType.preferredFilenameExtension,
                   let imageData = data(imageType) else { return nil }
             fileData = imageData
+            resourceFork = nil
             fileExtension = ext
             promisedType = utType.identifier
         case .text:
             // A link keeps its own drop behavior (a .webloc in Finder).
             guard !types.contains(.URL) else { return nil }
-            let utiData: [String: Data]
-            if let rtf = data(.rtf) {
-                utiData = [NSPasteboard.PasteboardType.rtf.rawValue: rtf]
-            } else if let text = item.text, let utf8 = text.data(using: .utf8) {
-                utiData = [UTType.utf8PlainText.identifier: utf8]
-            } else {
-                return nil
-            }
-            guard let plist = try? PropertyListSerialization.data(
-                fromPropertyList: ["UTI-Data": utiData], format: .binary, options: 0) else { return nil }
-            fileData = plist
+            guard let clipping = TextClipping(rtf: data(.rtf), plainText: item.text) else { return nil }
+            fileData = clipping.dataFork
+            resourceFork = clipping.resourceFork
             fileExtension = "textClipping"
             promisedType = "com.apple.finder.textclipping"
         case .files, .other:
@@ -87,6 +82,12 @@ final class PastedFilePromise: NSFilePromiseProvider, NSFilePromiseProviderDeleg
         do {
             var destination = Self.unusedURL(like: url)
             try fileData.write(to: destination, options: .withoutOverwriting)
+            if let resourceFork {
+                let status = resourceFork.withUnsafeBytes {
+                    setxattr(destination.path, "com.apple.ResourceFork", $0.baseAddress, $0.count, 0, 0)
+                }
+                if status != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            }
             var values = URLResourceValues()
             values.hasHiddenExtension = true  // Finder hides the extension of the files it pastes.
             try destination.setResourceValues(values)
