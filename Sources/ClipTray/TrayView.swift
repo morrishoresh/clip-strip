@@ -16,7 +16,7 @@ final class TraySelection: ObservableObject {
         keyboardMoves += 1
     }
 
-    /// Cards marked with ⌘-click / ⇧-click, in the order they were marked; dragging a marked card
+    /// Cards marked with ⌘-click / ⇧-click / a selection rectangle (⌘-drag), in the order they were marked; dragging a marked card
     /// drags all of them in that order.
     @Published var marked: [UUID] = []
     /// Last ⌘-clicked card, where a ⇧-click range starts.
@@ -36,14 +36,33 @@ final class TraySelection: ObservableObject {
         rangeStart = rangeStart ?? id
     }
 
+    /// Marks kept while a selection rectangle is dragged.
+    private var bandBase: [UUID] = []
+
+    func beginBand() {
+        bandBase = marked
+    }
+
+    /// `ids` in grid order.
+    func updateBand(_ ids: [UUID]) {
+        marked = bandBase + ids.filter { !bandBase.contains($0) }
+        if let last = ids.last { rangeStart = last }
+    }
+
     /// A drag from another app is over the tray.
     @Published var dropTargeted = false
+
+    func clearMarks() {
+        marked = []
+        rangeStart = nil
+    }
 
     func reset() {
         dropTargeted = false
         index = 0
         marked = []
         rangeStart = nil
+        bandBase = []
     }
 }
 
@@ -115,10 +134,10 @@ struct TrayView: View {
                     }
                     // Hover is tracked for the whole grid, not per card: when the grid scrolls under a resting
                     // pointer, per-card hover would not update.
-                    .onContinuousHover { phase in
-                        if case .active(let point) = phase { scroller.pointerY = point.y } else { scroller.pointerY = nil }
+                    .background(PointerTracker { point in
+                        scroller.pointerY = point?.y
                         pointerMoved(height: geo.size.height)
-                    }
+                    })
                     .onAppear { scroller.onScroll = { pointerMoved(height: geo.size.height, scrolling: true) } }
                     .onDisappear { scroller.setSpeed(0) }
                     .onChange(of: selection.keyboardMoves) { _ in
@@ -138,8 +157,11 @@ struct TrayView: View {
                     .onChange(of: footer.launchAtLogin, perform: setLaunchAtLogin)
                 Spacer()
                 if !store.items.isEmpty {
-                    Text(selection.marked.isEmpty ? "⌘-click selects · arrows · Return" : "\(selection.marked.count) selected · drag to an app")
+                    Text(selection.marked.isEmpty ? "⌘-click or ⌘-drag selects · double-click pastes" : "\(selection.marked.count) selected · drag to an app")
                         .foregroundStyle(.tertiary)
+                    if !selection.marked.isEmpty {
+                        Button("Clear Selection") { selection.clearMarks() }
+                    }
                     Button("Clear") { store.clear() }
                 }
                 Button("Quit") { NSApp.terminate(nil) }
@@ -172,15 +194,14 @@ struct TrayView: View {
         scroller.setSpeed(Self.maxScrollSpeed * (bottom * bottom - top * top))
     }
 
-    /// ⌘-click toggles a card's mark, ⇧-click marks a range, a plain click pastes.
+    /// ⌘-click toggles a card's mark, ⇧-click marks a range. A double-click pastes, via TrayPanel.
     private func tapped(_ item: ClipItem) {
+        if let event = NSApp.currentEvent, (event.window as? TrayPanel)?.endedBand(event) == true { return }
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
             selection.toggleMark(item.id)
         } else if flags.contains(.shift) {
             selection.markRange(to: item.id, in: store.items.map(\.id))
-        } else {
-            onPaste(item)
         }
     }
 
@@ -329,21 +350,61 @@ private final class TrayScroller: ObservableObject {
     }
 
     private func step() {
-        guard let scrollView, let document = scrollView.documentView else { return }
         let now = Date()
         let dt = now.timeIntervalSince(last)
         last = now
-        let clip = scrollView.contentView
+        if scrollView?.scrollVertically(by: speed * dt) == true { onScroll?() }
+    }
+}
+
+extension NSScrollView {
+    /// Positive scrolls toward the bottom, negative toward the top. Returns false if already at that end.
+    func scrollVertically(by points: CGFloat) -> Bool {
+        guard let document = documentView else { return false }
+        let clip = contentView
         let maxY = max(0, document.frame.height - clip.bounds.height)
         var origin = clip.bounds.origin
         // In an unflipped document view, y grows upward, so scrolling down lowers the origin.
-        let delta = speed * dt * (document.isFlipped ? 1 : -1)
-        let y = min(max(0, origin.y + delta), maxY)
-        guard y != origin.y else { return }
+        let y = min(max(0, origin.y + points * (document.isFlipped ? 1 : -1)), maxY)
+        guard y != origin.y else { return false }
         origin.y = y
         clip.scroll(to: origin)
-        scrollView.reflectScrolledClipView(clip)
-        onScroll?()
+        reflectScrolledClipView(clip)
+        return true
+    }
+}
+
+/// Reports the pointer location over the view, from its top left, or nil once the pointer leaves.
+/// Used instead of .onContinuousHover, which never fires in the non-activating tray panel.
+private struct PointerTracker: NSViewRepresentable {
+    let moved: (CGPoint?) -> Void
+
+    func makeNSView(context: Context) -> TrackerView {
+        let view = TrackerView()
+        view.moved = moved
+        return view
+    }
+
+    func updateNSView(_ view: TrackerView, context: Context) {
+        view.moved = moved
+    }
+
+    final class TrackerView: NSView {
+        var moved: ((CGPoint?) -> Void)?
+
+        override var isFlipped: Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self))
+        }
+
+        override func mouseEntered(with event: NSEvent) { moved?(convert(event.locationInWindow, from: nil)) }
+        override func mouseMoved(with event: NSEvent) { moved?(convert(event.locationInWindow, from: nil)) }
+        override func mouseExited(with event: NSEvent) { moved?(nil) }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

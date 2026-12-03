@@ -36,9 +36,25 @@ final class CardAnchorView: NSView {
 
 extension NSView {
     /// Visible card under a point in window coordinates. Cards the lazy grid created but scrolled
-    /// out of view are skipped: those below the grid lie under the footer.
+    /// out of view are skipped: those below the grid lie under the footer. visibleRect alone is not enough:
+    /// SwiftUI's hosting views don't clip to bounds, so it spans the whole grid.
     func cardAnchor(at windowPoint: NSPoint) -> CardAnchorView? {
-        cardAnchorViews().first { $0.visibleRect.contains($0.convert(windowPoint, from: nil)) }
+        cardAnchorViews().first { $0.bounds.intersection($0.visibleRect).contains($0.convert(windowPoint, from: nil)) }
+    }
+
+    /// IDs of the created cards that a rectangle in window coordinates touches, including cards scrolled out of view.
+    func cardAnchorIDs(intersecting windowRect: NSRect) -> Set<UUID> {
+        Set(cardAnchorViews().compactMap { view in
+            view.bounds.intersects(view.convert(windowRect, from: nil)) ? view.itemID : nil
+        })
+    }
+
+    /// First scroll view in this view's subtree.
+    func firstScrollView() -> NSScrollView? {
+        for subview in subviews {
+            if let scrollView = subview as? NSScrollView ?? subview.firstScrollView() { return scrollView }
+        }
+        return nil
     }
 
     /// Created cards by item ID.

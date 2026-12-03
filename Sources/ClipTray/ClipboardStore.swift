@@ -1,6 +1,6 @@
 import AppKit
 
-/// Polls the general pasteboard and keeps the most recent items, newest first. In memory only.
+/// Polls the general pasteboard and keeps the most recent items, newest first, saved by ClipHistory.
 final class ClipboardStore: ObservableObject {
     @Published private(set) var items: [ClipItem] = []
 
@@ -8,18 +8,21 @@ final class ClipboardStore: ObservableObject {
     private let capacity = 50
     private var lastChangeCount: Int
     private var timer: Timer?
+    private let history = ClipHistory()
 
     init() {
+        items = history.load()
         lastChangeCount = pasteboard.changeCount
         // The pasteboard has no change notification; polling changeCount is the standard approach.
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        poll(force: true)
+        // At launch the pasteboard usually holds an item already in the history; it stays where it is.
+        add(from: pasteboard, movingExisting: false)
     }
 
-    private func poll(force: Bool = false) {
-        guard force || pasteboard.changeCount != lastChangeCount else { return }
+    private func poll() {
+        guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
         add(from: pasteboard)
     }
@@ -27,16 +30,17 @@ final class ClipboardStore: ObservableObject {
     /// Records the contents of `pasteboard` (the general one, or a drag's), crediting the frontmost app.
     /// Returns false when there is nothing recordable.
     @discardableResult
-    func add(from pasteboard: NSPasteboard) -> Bool {
+    func add(from pasteboard: NSPasteboard, movingExisting: Bool = true) -> Bool {
         let source = NSWorkspace.shared.frontmostApplication
         guard let item = ClipItem(pasteboard: pasteboard, source: source) else { return false }
 
         // Recording something already in the history moves it to the front.
         if let existing = items.first(where: { $0.fingerprint == item.fingerprint }) {
-            moveToFront(existing)
+            if movingExisting { moveToFront(existing) }
         } else {
             items.insert(item, at: 0)
             if items.count > capacity { items.removeLast(items.count - capacity) }
+            history.save(items)
         }
         return true
     }
@@ -50,15 +54,18 @@ final class ClipboardStore: ObservableObject {
 
     func remove(_ item: ClipItem) {
         items.removeAll { $0.id == item.id }
+        history.save(items)
     }
 
     func clear() {
         items.removeAll()
+        history.save(items)
     }
 
     private func moveToFront(_ item: ClipItem) {
         item.touch()
         items.removeAll { $0.id == item.id }
         items.insert(item, at: 0)
+        history.save(items)
     }
 }

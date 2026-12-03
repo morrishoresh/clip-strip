@@ -5,7 +5,7 @@ import QuickLookThumbnailing
 final class ClipItem: ObservableObject, Identifiable {
     enum Kind { case text, image, files, other }
 
-    let id = UUID()
+    let id: UUID
     let kind: Kind
     /// Per pasteboard item, its representations in the original order: receivers take the first
     /// type they support, so the order decides e.g. whether a copied folder pastes as the folder or as its name.
@@ -13,9 +13,10 @@ final class ClipItem: ObservableObject, Identifiable {
     let text: String?
     let fileURLs: [URL]
     let sourceName: String?
+    let sourceBundleURL: URL?
     let sourceIcon: NSImage?
     let fingerprint: Int
-    private(set) var date = Date()
+    private(set) var date: Date
     @Published private(set) var thumbnail: NSImage?
 
     /// Password managers mark secrets with these (nspasteboard.org); they are never recorded.
@@ -27,7 +28,29 @@ final class ClipItem: ObservableObject, Identifiable {
     private static let maxBytes = 50 * 1024 * 1024
     private static let thumbnailSide: CGFloat = 240
 
-    init?(pasteboard: NSPasteboard, source: NSRunningApplication?) {
+    convenience init?(pasteboard: NSPasteboard, source: NSRunningApplication?) {
+        self.init(pasteboard: pasteboard, id: UUID(), date: Date(),
+                  sourceName: source?.localizedName, sourceBundleURL: source?.bundleURL, sourceIcon: source?.icon)
+    }
+
+    /// Item saved by ClipHistory. Its data goes through a private pasteboard, so the preview and kind are worked out
+    /// the same way as for a new item.
+    convenience init?(restoring stored: ClipHistory.StoredItem, id: UUID, date: Date) {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.writeObjects(stored.representations.map { reps in
+            let item = NSPasteboardItem()
+            for rep in reps { item.setData(rep.data, forType: NSPasteboard.PasteboardType(rep.type)) }
+            return item
+        })
+        self.init(pasteboard: pasteboard, id: id, date: date, sourceName: stored.sourceName,
+                  sourceBundleURL: stored.sourceBundleURL,
+                  sourceIcon: stored.sourceBundleURL.map { NSWorkspace.shared.icon(forFile: $0.path) })
+    }
+
+    private init?(pasteboard: NSPasteboard, id: UUID, date: Date, sourceName: String?, sourceBundleURL: URL?,
+                  sourceIcon: NSImage?) {
         let types = pasteboard.types ?? []
         guard !types.contains(where: { Self.ignoredTypes.contains($0.rawValue) }),
               let items = pasteboard.pasteboardItems, !items.isEmpty else { return nil }
@@ -52,8 +75,11 @@ final class ClipItem: ObservableObject, Identifiable {
         fingerprint = hasher.finalize()
 
         text = pasteboard.string(forType: .string)
-        sourceName = source?.localizedName
-        sourceIcon = source?.icon
+        self.id = id
+        self.date = date
+        self.sourceName = sourceName
+        self.sourceBundleURL = sourceBundleURL
+        self.sourceIcon = sourceIcon
 
         if !fileURLs.isEmpty {
             kind = .files
@@ -97,6 +123,14 @@ final class ClipItem: ObservableObject, Identifiable {
     private(set) var imagePixelSize: NSSize?
 
     func touch() { date = Date() }
+
+    var stored: ClipHistory.StoredItem {
+        ClipHistory.StoredItem(
+            sourceName: sourceName,
+            sourceBundleURL: sourceBundleURL,
+            representations: representations.map { reps in reps.map { ClipHistory.Representation(type: $0.type.rawValue, data: $0.data) } }
+        )
+    }
 
     /// Replaces the pasteboard contents with this item's representations.
     func write(to pasteboard: NSPasteboard) {

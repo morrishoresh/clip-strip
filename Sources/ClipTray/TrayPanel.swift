@@ -7,9 +7,20 @@ final class TrayPanel: NSPanel {
     private weak var anchor: NSStatusBarButton?
     private var resizeObserver: NSObjectProtocol?
     private var mouseDown: NSEvent?
+    /// Card under the previous mouse-down; a double-click pastes only if both clicks hit the same card.
+    private var lastClickedCard: UUID?
+    private var band: Band?
+    /// Mouse-up that finished a selection rectangle; TrayView ignores the tap SwiftUI reports for it.
+    private var bandMouseUp: TimeInterval?
     /// Called once the pointer moves a few points after a mouse-down on a card.
     /// Returns true when it started a dragging session.
     var onCardDrag: ((CardAnchorView, NSEvent) -> Bool)?
+    /// Called on a double-click on a card.
+    var onCardDoubleClick: ((UUID) -> Void)?
+    /// Called on a ⌘-mouse-down in the grid.
+    var onBandBegan: (() -> Void)?
+    /// Called while the selection rectangle is dragged, with the visible cards it touches.
+    var onBandChanged: ((Set<UUID>) -> Void)?
     /// Called with the pasteboard of a drag dropped on the tray from another app. Returns true if it was recorded.
     var onDrop: ((NSPasteboard) -> Bool)? {
         get { dropView.onDrop }
@@ -51,11 +62,35 @@ final class TrayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     /// Starts card drags here rather than with SwiftUI's .onDrag, which carries a single item.
+    /// A drag that starts with ⌘ held draws a selection rectangle instead.
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
             mouseDown = event
+            let card = contentView?.cardAnchor(at: event.locationInWindow)?.itemID
+            defer { lastClickedCard = card }
+            if let card, event.clickCount == 2, card == lastClickedCard,
+               event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+                mouseDown = nil
+                onCardDoubleClick?(card)
+                return
+            }
+            if event.modifierFlags.contains(.command), let scrollView = gridSpace(at: event.locationInWindow),
+               let document = scrollView.documentView {
+                band = Band(scrollView: scrollView, start: document.convert(event.locationInWindow, from: nil),
+                            pointer: event.locationInWindow)
+                onBandBegan?()
+            }
         case .leftMouseDragged:
+            if let band {
+                band.pointer = event.locationInWindow
+                let start = band.startInWindow
+                if band.view != nil || hypot(band.pointer.x - start.x, band.pointer.y - start.y) > 4 {
+                    updateBand()
+                    updateBandScrolling()
+                }
+                return
+            }
             if let down = mouseDown, hypot(event.locationInWindow.x - down.locationInWindow.x,
                                            event.locationInWindow.y - down.locationInWindow.y) > 4 {
                 mouseDown = nil
@@ -63,10 +98,58 @@ final class TrayPanel: NSPanel {
             }
         case .leftMouseUp:
             mouseDown = nil
+            if band?.view != nil { bandMouseUp = event.timestamp }
+            band?.end()
+            band = nil
         default:
             break
         }
         super.sendEvent(event)
+    }
+
+    /// Whether the event is the mouse-up that finished a selection rectangle.
+    func endedBand(_ event: NSEvent) -> Bool { event.type == .leftMouseUp && event.timestamp == bandMouseUp }
+
+    /// The grid's scroll view, if the point is inside it but not on its scroll bars.
+    private func gridSpace(at windowPoint: NSPoint) -> NSScrollView? {
+        guard let content = contentView, let scrollView = content.firstScrollView(),
+              scrollView.visibleRect.contains(scrollView.convert(windowPoint, from: nil)),
+              !(content.hitTest(content.superview?.convert(windowPoint, from: nil) ?? windowPoint) is NSScroller)
+        else { return nil }
+        return scrollView
+    }
+
+    private func updateBand() {
+        guard let band, let content = contentView else { return }
+        let grid = band.gridRect
+        let start = band.startInWindow
+        // The pointer end stays inside the grid, so cards hidden past its top or bottom edge are not marked
+        // until the grid scrolls them into view.
+        let end = NSPoint(x: min(max(band.pointer.x, grid.minX), grid.maxX),
+                          y: min(max(band.pointer.y, grid.minY), grid.maxY))
+        let rect = NSRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                          width: abs(end.x - start.x), height: abs(end.y - start.y))
+        // Added above the hosting view rather than inside it, where SwiftUI's content draws over it.
+        guard let frameView = content.superview else { return }
+        let view = band.view ?? {
+            let view = BandView()
+            frameView.addSubview(view, positioned: .above, relativeTo: content)
+            band.view = view
+            return view
+        }()
+        view.frame = frameView.convert(rect.intersection(grid), from: nil)
+        onBandChanged?(content.cardAnchorIDs(intersecting: rect))
+    }
+
+    /// Scrolls the grid while the pointer is near or past its top or bottom edge, faster nearer and past it.
+    private func updateBandScrolling() {
+        guard let band else { return }
+        let grid = band.gridRect
+        let zone = Band.edgeZone
+        // Window y grows upward.
+        let top = min(max((band.pointer.y - (grid.maxY - zone)) / zone, 0), 1)
+        let bottom = min(max((grid.minY + zone - band.pointer.y) / zone, 0), 1)
+        band.setSpeed(Band.maxScrollSpeed * (bottom * bottom - top * top)) { [weak self] in self?.updateBand() }
     }
 
     func show() {
@@ -85,6 +168,78 @@ final class TrayPanel: NSPanel {
         if frame.origin != origin { setFrameOrigin(origin) }
         invalidateShadow()
     }
+}
+
+/// Selection rectangle dragged with ⌘ held.
+private final class Band {
+    static let edgeZone: CGFloat = 40
+    static let maxScrollSpeed: CGFloat = 900
+
+    let scrollView: NSScrollView
+    /// In the grid's document coordinates, so the start moves with the cards as the grid scrolls.
+    let start: NSPoint
+    /// In window coordinates.
+    var pointer: NSPoint
+    var view: NSView?
+    private var speed: CGFloat = 0
+    private var timer: Timer?
+    private var last = Date()
+
+    init(scrollView: NSScrollView, start: NSPoint, pointer: NSPoint) {
+        self.scrollView = scrollView
+        self.start = start
+        self.pointer = pointer
+    }
+
+    var startInWindow: NSPoint { scrollView.documentView?.convert(start, to: nil) ?? pointer }
+
+    /// The grid's visible area in window coordinates.
+    var gridRect: NSRect {
+        let clip = scrollView.contentView
+        return clip.convert(clip.bounds, to: nil)
+    }
+
+    /// Points per second; positive scrolls toward older items, negative toward newer, 0 stops.
+    func setSpeed(_ speed: CGFloat, onScroll: @escaping () -> Void) {
+        self.speed = speed
+        if speed == 0 {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
+        guard timer == nil else { return }
+        last = Date()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let now = Date()
+            if scrollView.scrollVertically(by: self.speed * now.timeIntervalSince(last)) { onScroll() }
+            last = now
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func end() {
+        timer?.invalidate()
+        timer = nil
+        view?.removeFromSuperview()
+    }
+}
+
+/// Selection rectangle drawn over the grid.
+private final class BandView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.15).cgColor
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        layer?.borderWidth = 1
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Hosting view that accepts drags from other apps, so their content can be added to the tray.

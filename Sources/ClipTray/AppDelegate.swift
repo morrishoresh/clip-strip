@@ -47,6 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
             anchor: sender
         )
         panel.onCardDrag = { [weak self] card, event in self?.drag(from: card, event: event) ?? false }
+        panel.onCardDoubleClick = { [weak self] id in
+            guard let self, let item = store.items.first(where: { $0.id == id }) else { return }
+            paste(item)
+        }
+        panel.onBandBegan = { [weak self] in self?.selection.beginBand() }
+        panel.onBandChanged = { [weak self] ids in
+            guard let self else { return }
+            selection.updateBand(store.items.map(\.id).filter(ids.contains))
+        }
         panel.onDrop = { [weak self] pasteboard in self?.store.add(from: pasteboard) ?? false }
         panel.onDropTargeted = { [weak self] targeted in self?.selection.dropTargeted = targeted }
         panel.show()
