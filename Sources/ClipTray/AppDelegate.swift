@@ -105,6 +105,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
         var draggingItems: [NSDraggingItem] = []
         for item in items {
             let image = visibleCards[item.id]?.snapshot() ?? fallbackImage
+            if let promise = PastedFilePromise(item: item) {
+                let draggingItem = NSDraggingItem(pasteboardWriter: promise)
+                draggingItem.setDraggingFrame(card.bounds, contents: image)
+                draggingItems.append(draggingItem)
+                continue
+            }
             for (i, pasteboardItem) in item.pasteboardItems().enumerated() {
                 let draggingItem = NSDraggingItem(pasteboardWriter: pasteboardItem)
                 draggingItem.setDraggingFrame(card.bounds, contents: i == 0 ? image : nil)
