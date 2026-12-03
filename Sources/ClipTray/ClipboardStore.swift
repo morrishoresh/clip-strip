@@ -47,9 +47,16 @@ final class ClipboardStore: ObservableObject {
 
     /// Puts `item` on the pasteboard and moves it to the front.
     func copy(_ item: ClipItem) {
-        item.write(to: pasteboard)
+        copy([item])
+    }
+
+    /// Puts all of `items` on the pasteboard, in order, and moves them to the front in that order.
+    func copy(_ items: [ClipItem]) {
+        guard !items.isEmpty else { return }
+        pasteboard.clearContents()
+        pasteboard.writeObjects(items.flatMap { $0.pasteboardItems() })
         lastChangeCount = pasteboard.changeCount
-        moveToFront(item)
+        for item in items.reversed() { moveToFront(item) }
     }
 
     func remove(_ item: ClipItem) {

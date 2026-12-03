@@ -52,12 +52,37 @@ final class TraySelection: ObservableObject {
     /// A drag from another app is over the tray.
     @Published var dropTargeted = false
 
+    /// All marked items, in marking order, if `item` is marked; otherwise only `item`. Used for drag, paste and copy.
+    func group(for item: ClipItem, in items: [ClipItem]) -> [ClipItem] {
+        marked.contains(item.id)
+            ? marked.compactMap { id in items.first { $0.id == id } }
+            : [item]
+    }
+
     func clearMarks() {
+        cancelPendingClear()
         marked = []
         rangeStart = nil
     }
 
+    /// Clear after a plain click on a marked card, held back for the double-click interval so a double-click
+    /// on that card still pastes the whole group.
+    private var pendingClear: DispatchWorkItem?
+
+    func clearMarksUnlessDoubleClicked() {
+        cancelPendingClear()
+        let work = DispatchWorkItem { [weak self] in self?.clearMarks() }
+        pendingClear = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+    }
+
+    func cancelPendingClear() {
+        pendingClear?.cancel()
+        pendingClear = nil
+    }
+
     func reset() {
+        cancelPendingClear()
         dropTargeted = false
         index = 0
         marked = []
@@ -123,7 +148,7 @@ struct TrayView: View {
                                     .onTapGesture { tapped(item) }
                                     .contextMenu {
                                         Button("Paste") { onPaste(item) }
-                                        Button("Copy") { store.copy(item) }
+                                        Button("Copy") { store.copy(selection.group(for: item, in: store.items)) }
                                         Divider()
                                         Button("Delete") { delete(item) }
                                     }
@@ -194,7 +219,7 @@ struct TrayView: View {
         scroller.setSpeed(Self.maxScrollSpeed * (bottom * bottom - top * top))
     }
 
-    /// ⌘-click toggles a card's mark, ⇧-click marks a range. A double-click pastes, via TrayPanel.
+    /// ⌘-click toggles a card's mark, ⇧-click marks a range, a plain click clears the marks. A double-click pastes, via TrayPanel.
     private func tapped(_ item: ClipItem) {
         if let event = NSApp.currentEvent, (event.window as? TrayPanel)?.endedBand(event) == true { return }
         let flags = NSEvent.modifierFlags
@@ -202,6 +227,10 @@ struct TrayView: View {
             selection.toggleMark(item.id)
         } else if flags.contains(.shift) {
             selection.markRange(to: item.id, in: store.items.map(\.id))
+        } else if selection.marked.contains(item.id) {
+            selection.clearMarksUnlessDoubleClicked()
+        } else {
+            selection.clearMarks()
         }
     }
 

@@ -17,6 +17,8 @@ final class TrayPanel: NSPanel {
     var onCardDrag: ((CardAnchorView, NSEvent) -> Bool)?
     /// Called on a double-click on a card.
     var onCardDoubleClick: ((UUID) -> Void)?
+    /// Called on a mouse-down without ⌘ or ⇧ on grid space that has no card.
+    var onEmptyGridClick: (() -> Void)?
     /// Called on a ⌘-mouse-down in the grid.
     var onBandBegan: (() -> Void)?
     /// Called while the selection rectangle is dragged, with the visible cards it touches.
@@ -74,6 +76,10 @@ final class TrayPanel: NSPanel {
                 mouseDown = nil
                 onCardDoubleClick?(card)
                 return
+            }
+            if card == nil, event.modifierFlags.isDisjoint(with: [.command, .shift]),
+               gridSpace(at: event.locationInWindow) != nil {
+                onEmptyGridClick?()
             }
             if event.modifierFlags.contains(.command), let scrollView = gridSpace(at: event.locationInWindow),
                let document = scrollView.documentView {

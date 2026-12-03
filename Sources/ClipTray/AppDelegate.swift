@@ -49,8 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
         panel.onCardDrag = { [weak self] card, event in self?.drag(from: card, event: event) ?? false }
         panel.onCardDoubleClick = { [weak self] id in
             guard let self, let item = store.items.first(where: { $0.id == id }) else { return }
+            selection.cancelPendingClear()
             paste(item)
         }
+        panel.onEmptyGridClick = { [weak self] in self?.selection.clearMarks() }
         panel.onBandBegan = { [weak self] in self?.selection.beginBand() }
         panel.onBandChanged = { [weak self] ids in
             guard let self else { return }
@@ -92,13 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
 
     // MARK: - Drag
 
-    /// Drags all marked items, in marking order, if the dragged card is marked; otherwise only the dragged card's item.
     private func drag(from card: CardAnchorView, event: NSEvent) -> Bool {
         guard let dragged = store.items.first(where: { $0.id == card.itemID }) else { return false }
-        let marked = selection.marked
-        let items = marked.contains(dragged.id)
-            ? marked.compactMap { id in store.items.first { $0.id == id } }
-            : [dragged]
+        let items = selection.group(for: dragged, in: store.items)
         let visibleCards = card.window?.contentView?.cardAnchors() ?? [:]
         let fallbackImage = card.snapshot()
 
@@ -130,8 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSDraggingSource {
 
     // MARK: - Paste
 
+    /// Pastes the marked group if `item` is marked, otherwise only `item`.
     private func paste(_ item: ClipItem) {
-        store.copy(item)
+        store.copy(selection.group(for: item, in: store.items))
         closeTray()
 
         // Posting ⌘V needs Accessibility. Without it the item is still on the clipboard.

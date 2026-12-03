@@ -132,12 +132,6 @@ final class ClipItem: ObservableObject, Identifiable {
         )
     }
 
-    /// Replaces the pasteboard contents with this item's representations.
-    func write(to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
-        pasteboard.writeObjects(pasteboardItems())
-    }
-
     /// One pasteboard item per original pasteboard item, e.g. one per file. Used for paste and drag.
     func pasteboardItems() -> [NSPasteboardItem] {
         representations.map { reps in
